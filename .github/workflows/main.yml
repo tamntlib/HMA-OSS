@@ -87,9 +87,21 @@ jobs:
           path = Path("build.gradle.kts")
           source = path.read_text()
 
-          source = re.sub(r'^val appVerCode by extra\(.*\).*$', f'val appVerCode by extra({int(props["versionCode"])})', source, flags=re.MULTILINE)
+          source, code_count = re.subn(
+              r'^val appVerCode = .*$',
+              lambda _: f'val appVerCode = {int(props["versionCode"])}',
+              source,
+              flags=re.MULTILINE,
+          )
+          assert code_count == 1, f"Expected 1 appVerCode assignment, found {code_count}"
           version = json.dumps(props["version"], ensure_ascii=False).replace("$", "\\$")
-          source = source.replace('val appVerName by extra(gitVersionName)', f'val appVerName by extra({version})')
+          source, name_count = re.subn(
+              r'^val appVerName = gitVersionName(?:\s*//.*)?$',
+              lambda _: f'val appVerName = {version}',
+              source,
+              flags=re.MULTILINE,
+          )
+          assert name_count == 1, f"Expected 1 appVerName assignment, found {name_count}"
           path.write_text(source)
           PY
           echo "tag=$UPSTREAM_TAG" >> "$GITHUB_OUTPUT"
@@ -98,7 +110,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          UPSTREAM_OWNER=$(gh api "repos/$GITHUB_REPOSITORY" --jq .parent.owner.login)
+          UPSTREAM_REPO=$(gh api "repos/$GITHUB_REPOSITORY" --jq .parent.full_name)
+          UPSTREAM_OWNER=${UPSTREAM_REPO%%/*}
           git ls-files --recurse-submodules -z |
             while IFS= read -r -d '' path; do
               if [ -f "$path" ] && [ ! -L "$path" ]; then
@@ -117,6 +130,7 @@ jobs:
               fi
             done
           sed -i "s|https://furkank.net/hma_oss_update_checker.json|https://github.com/$GITHUB_REPOSITORY/releases/latest/download/update.json|g" zygote/build.gradle.kts
+          sed -i "s|https://github.com/$GITHUB_REPOSITORY_OWNER/${UPSTREAM_REPO#*/}/releases/latest/download/translators.json|https://github.com/$UPSTREAM_REPO/releases/latest/download/translators.json|g" app/build.gradle.kts
 
       - name: Gradle prebuild
         run: |
